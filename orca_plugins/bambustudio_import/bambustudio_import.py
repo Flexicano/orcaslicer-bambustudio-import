@@ -847,11 +847,14 @@ def removed_user_presets(udir):
             for kind in KINDS}
 
 
-def write_user_preset(udir, kind, data):
-    """Write ``data`` as a plain Orca user preset and record it."""
+def write_user_preset(udir, kind, data, imported_hash=None):
+    """Write ``data`` as a plain Orca user preset and record it.
+    ``imported_hash`` is the hash of what came from BambuStudio, for when
+    ``data`` also has settings made in Orca."""
     path = write_preset(udir, kind, data)
     manifest = _read_manifest(udir)
-    manifest.setdefault(kind, {})[data["name"]] = {"file": os.path.basename(path), "hash": preset_hash(data)}
+    manifest.setdefault(kind, {})[data["name"]] = {
+        "file": os.path.basename(path), "hash": imported_hash or preset_hash(data)}
     _write_json_atomic(os.path.join(udir, USER_MANIFEST), manifest)
     return path
 
@@ -1004,9 +1007,10 @@ def _backup_path(fdir, kind, name):
     return os.path.join(fdir, "backup", kind, safe_filename(name) + ".json")
 
 
-def save_backup(fdir, kind, name, stored, data):
+def save_backup(fdir, kind, name, stored, data, imported_hash=None):
     _write_json_atomic(_backup_path(fdir, kind, name),
-                       {"name": name, "stored": stored, "time": time.strftime("%Y-%m-%d %H:%M"), "data": data})
+                       {"name": name, "stored": stored, "time": time.strftime("%Y-%m-%d %H:%M"), "data": data,
+                        "hash": imported_hash})
 
 
 def read_backup(fdir, kind, name):
@@ -1020,6 +1024,26 @@ def drop_backup(fdir, kind, name):
     path = _backup_path(fdir, kind, name)
     if os.path.exists(path):
         os.remove(path)
+
+
+# Pressure advance. BambuStudio hides it for Bambu Lab printers, which keep the
+# value themselves, so in those profiles it is always off.
+PRESSURE_ADVANCE_KEYS = ("enable_pressure_advance", "pressure_advance", "adaptive_pressure_advance",
+                         "adaptive_pressure_advance_model", "adaptive_pressure_advance_overhangs",
+                         "adaptive_pressure_advance_bridges")
+
+
+def _pressure_advance_on(data):
+    value = data.get("enable_pressure_advance")
+    return "1" in (value if isinstance(value, list) else [value])
+
+
+def keep_pressure_advance(data, old):
+    """``data`` with the pressure advance of ``old`` (the preset in Orca) when
+    it is on in Orca and off in BambuStudio."""
+    if not _pressure_advance_on(old) or _pressure_advance_on(data):
+        return data
+    return {**data, **{k: old[k] for k in PRESSURE_ADVANCE_KEYS if k in old}}
 
 
 def diff_settings(kind, old, new):
@@ -1243,6 +1267,7 @@ class ImportCore:
         self._renames = read_renames(self._fdir)
         self._imported = imported
         self._in_bundle = in_bundle
+        self._in_user = in_user
         classified = classify(presets, index, imported, self.lang, self._renames)
         parents = _parents_by_kind(presets)
         for i, c in enumerate(classified):
@@ -1284,9 +1309,19 @@ class ImportCore:
             return user_preset_data(self._udir, kind, target)
         return self._in_bundle.get(kind, {}).get(target)
 
-    def _write_stored(self, stored, bdir, kind, data):
+    def _keep_orca_edits(self, kind, target, data, old):
+        """``data`` for an update of ``target``, with what was set in Orca since
+        the import and BambuStudio has no value for. A preset that is still as
+        we wrote it has no such settings."""
+        if kind != "filament" or old is None or self._stored[kind].get(target) != "user":
+            return data
+        if preset_hash(old) == self._in_user[kind].get(target):
+            return data
+        return keep_pressure_advance(data, old)
+
+    def _write_stored(self, stored, bdir, kind, data, imported_hash=None):
         if stored == "user":
-            write_user_preset(self._udir, kind, data)
+            write_user_preset(self._udir, kind, data, imported_hash)
         else:
             ensure_metadata(bdir)
             write_preset(bdir, kind, data)
@@ -1428,9 +1463,10 @@ class ImportCore:
                     stored = self._stored_as(kind, c.preset.name) or target
                     # Keep what an update overwrites, so it can be put back.
                     old = self._stored_data(kind, name) if self._stored_as(kind, c.preset.name) else None
-                    if old is not None and old != data:
-                        save_backup(self._fdir, kind, name, stored, old)
-                    self._write_stored(stored, bdir, kind, data)
+                    updated = self._keep_orca_edits(kind, name, data, old)
+                    if old is not None and old != updated:
+                        save_backup(self._fdir, kind, name, stored, old, self._in_user[kind].get(name))
+                    self._write_stored(stored, bdir, kind, updated, preset_hash(data))
                     record_rename(self._fdir, kind, c.preset.name, name)
                 except (OSError, ValueError, TypeError) as e:
                     _log("write %s: %r" % (c.preset.name, e))
@@ -1464,12 +1500,13 @@ class ImportCore:
         settings, dropped, changes, backup = [], [], [], None
         if c.selectable:
             data, dropped = convert(c.preset, index, _parents_by_kind(presets).get(kind, {}))
-            settings = _display_settings(kind, data)
             target = self._target(kind, c.preset.name)
+            old = self._stored_data(kind, target) if target else None
+            data = self._keep_orca_edits(kind, target, data, old)
+            settings = _display_settings(kind, data)
+            if old is not None:
+                changes = diff_settings(kind, old, _with_name(kind, data, target))
             if target:
-                old = self._stored_data(kind, target)
-                if old is not None:
-                    changes = diff_settings(kind, old, _with_name(kind, data, target))
                 b = read_backup(self._fdir, kind, target)
                 backup = b["time"] if b else None
         return {"type": "details", "path": c.preset.path, "name": c.preset.name, "kind": kind,
@@ -1486,7 +1523,7 @@ class ImportCore:
         b = read_backup(self._fdir, kind, target) if target else None
         if b is None or not stored:
             return {"type": "restore", "ok": False, "message": self.t("no_backup"), "restart": False}
-        self._write_stored(stored, bdir, kind, b["data"])
+        self._write_stored(stored, bdir, kind, b["data"], b.get("hash"))
         drop_backup(self._fdir, kind, target)
         if stored == "user":
             return {"type": "restore", "ok": True, "message": self.t("restored_user"), "restart": True}
