@@ -597,6 +597,22 @@ SETTINGS_ID_KEY = {"filament": "filament_settings_id", "process": "print_setting
                    "machine": "printer_settings_id"}
 ALWAYS_KEEP = frozenset({"name", "inherits", "from", "version"}) | frozenset(SETTINGS_ID_KEY.values())
 
+# Settings BambuStudio saves under another name than Orca. Orca renames them
+# when it loads a file (PrintConfigDef::handle_legacy), but its presets only
+# list the new name, so convert() would drop the old one as unknown.
+RENAMED_KEYS = {"chamber_temperatures": "chamber_temperature"}
+
+
+def _orca_names(data):
+    """A copy of ``data`` with BambuStudio's setting names replaced by Orca's.
+    A value that already has Orca's name wins."""
+    out = dict(data or {})
+    for old, new in RENAMED_KEYS.items():
+        if old in out:
+            value = out.pop(old)
+            out.setdefault(new, value)
+    return out
+
 
 # Orca options that accept "nil" (the per-filament retraction overrides).
 # Everywhere else a "nil" makes Orca reject the whole bundle.
@@ -622,7 +638,7 @@ def _ancestor_values(preset, index, parents, key):
         parent = parents.get(name)
         if parent is None:
             return
-        v = (parent.data or {}).get(key)
+        v = _orca_names(parent.data).get(key)
         if isinstance(v, list) and v:
             yield [str(x) for x in v]
         name = parent.inherits
@@ -686,8 +702,8 @@ def convert(preset, index, parents):
     known = index.keys.get(preset.kind, {}).get(root, set()) if root else index.union_keys(preset.kind)
     merged = {}
     for parent in reversed(_bambu_chain(preset, index, parents)):
-        merged.update(parent.data)
-    merged.update(preset.data)
+        merged.update(_orca_names(parent.data))
+    merged.update(_orca_names(preset.data))
     merged["inherits"] = root or ""
     out, dropped = {}, []
     for key, value in merged.items():
