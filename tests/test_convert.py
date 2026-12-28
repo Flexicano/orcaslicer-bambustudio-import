@@ -87,3 +87,40 @@ def test_child_of_base_profile_becomes_standalone():
     assert out["inherits"] == ""
     assert out["filament_type"] == ["PETG"]
     assert out["nozzle_temperature"] == ["245"]
+
+
+CHAMBER = {"Generic ABS": {"chamber_temperature", "nozzle_temperature"}}
+
+
+def test_chamber_temperature_is_renamed_not_dropped():
+    # BambuStudio saves "chamber_temperatures"; Orca's presets only list
+    # "chamber_temperature". Without it an H2D cools the chamber for ABS.
+    p = preset("My ABS", "Generic ABS", {"chamber_temperatures": ["60"]})
+    out, dropped = bi.convert(p, index(filament={"Generic ABS"}, keys=CHAMBER), {})
+    assert out["chamber_temperature"] == ["60"]
+    assert "chamber_temperatures" not in out
+    assert dropped == []
+
+
+def test_chamber_temperature_of_a_filament_without_parent():
+    p = preset("My ABS", "", {"chamber_temperatures": ["60"]})
+    out, dropped = bi.convert(p, index(filament={"Generic ABS"}, keys=CHAMBER), {})
+    assert out["chamber_temperature"] == ["60"]
+    assert dropped == []
+
+
+def test_chamber_temperature_from_bambu_parent():
+    base = preset("My Base", "Generic ABS", {"chamber_temperatures": ["45"]})
+    idx = index(filament={"Generic ABS"}, keys=CHAMBER)
+    out, _ = bi.convert(preset("Child", "My Base", {}), idx, {"My Base": base})
+    assert out["chamber_temperature"] == ["45"]
+    out, _ = bi.convert(preset("Child", "My Base", {"chamber_temperatures": ["60"]}), idx, {"My Base": base})
+    assert out["chamber_temperature"] == ["60"]
+    out, _ = bi.convert(preset("Child", "My Base", {"chamber_temperatures": ["nil"]}), idx, {"My Base": base})
+    assert out["chamber_temperature"] == ["45"]
+
+
+def test_orca_name_wins_over_bambu_name():
+    p = preset("My ABS", "Generic ABS", {"chamber_temperature": ["55"], "chamber_temperatures": ["60"]})
+    out, _ = bi.convert(p, index(filament={"Generic ABS"}, keys=CHAMBER), {})
+    assert out["chamber_temperature"] == ["55"]
