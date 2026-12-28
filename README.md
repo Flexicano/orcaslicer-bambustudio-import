@@ -42,7 +42,9 @@ Tick the profiles you want and import them in one go.
   are flattened, since OrcaSlicer only lets presets inherit from system presets.
 - **Update all changed** updates every profile that changed in BambuStudio in
   one click. The details panel shows what an update changes (old → new), and
-  the version an update replaced is kept so you can restore it.
+  the version an update replaced is kept so you can restore it. Pressure advance
+  you switched on in a user profile in OrcaSlicer stays when it is off in
+  BambuStudio, as it is for Bambu Lab printers.
 - **Import file…** reads a BambuStudio export (`.bbscfg`, `.bbsflmt`, a presets
   `.zip` or a single `.json`), for profiles from another computer or a friend.
 - On a name conflict, choose a second preset with the same name, `Name (Bambu)`

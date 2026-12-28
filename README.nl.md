@@ -38,7 +38,9 @@ overzet. Je kiest per profiel met vinkjes wat je meeneemt.
 - **Werk alle gewijzigde bij** werkt in één klik alle profielen bij die in
   BambuStudio zijn veranderd. Het detailpaneel laat zien wat een update wijzigt
   (oud → nieuw), en de overschreven versie wordt bewaard zodat je hem kunt
-  terugzetten.
+  terugzetten. Pressure advance die je in OrcaSlicer in een gebruikersprofiel
+  hebt aangezet blijft staan als die in BambuStudio uit staat, zoals bij
+  Bambu Lab-printers.
 - **Bestand importeren…** leest een BambuStudio-export (`.bbscfg`, `.bbsflmt`,
   een presets-`.zip` of een losse `.json`), voor profielen van een andere
   computer of van iemand anders.

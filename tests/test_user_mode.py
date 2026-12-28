@@ -192,3 +192,100 @@ def test_removed_user_profile_still_loaded_says_restart(env):  # noqa: F811
     assert r["results"][0]["ok"] is True
     item = next(i for i in core.handle({"action": "scan"})["items"] if i["name"] == "Ready")
     assert item["status"] == "imported" and item["stored"] == "user"
+
+
+# -- pressure advance set in Orca --------------------------------------------
+
+PA_OFF = {"enable_pressure_advance": ["0"], "pressure_advance": ["0.02"]}
+ACC = "BambuStudio/123"
+
+
+def edit(path, **values):
+    with open(path, encoding="utf-8") as fh:
+        data = json.load(fh)
+    data.update(values)
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(data, fh)
+
+
+def read(path):
+    with open(path, encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def ready(core):
+    return next(i for i in core.handle({"action": "scan", "account": ACC})["items"] if i["name"] == "Ready")
+
+
+def import_ready(core, paths, target="user"):
+    r = core.handle({"action": "import", "account": ACC, "paths": [paths["ready"]], "target": target})
+    assert r["results"][0]["ok"] is True
+
+
+def with_pressure_advance(env, **bambu):  # noqa: F811
+    core, paths, _, bdir, host = env
+    host._bundle.filaments._presets[0]._keys += ["nozzle_temperature", *bi.PRESSURE_ADVANCE_KEYS]
+    edit(paths["ready"], **{"nozzle_temperature": ["220"], **PA_OFF, **bambu})
+    import_ready(core, paths)
+    return core, paths, user_file(bdir, "filament", "Ready")
+
+
+def test_update_keeps_pressure_advance_set_in_orca(env):  # noqa: F811
+    core, paths, path = with_pressure_advance(env)
+    edit(path, enable_pressure_advance=["1"], pressure_advance=["0.022"], adaptive_pressure_advance=["0"])
+    for temp in ("230", "240"):   # a second update must keep it too
+        edit(paths["ready"], nozzle_temperature=[temp])
+        assert ready(core)["status"] == "outdated"
+        d = core.handle({"action": "details", "account": ACC, "path": paths["ready"]})
+        assert [c[0] for c in d["changes"]] == ["nozzle_temperature"]
+        import_ready(core, paths)
+        data = read(path)
+        assert data["nozzle_temperature"] == [temp]
+        assert data["enable_pressure_advance"] == ["1"] and data["pressure_advance"] == ["0.022"]
+        assert data["adaptive_pressure_advance"] == ["0"]
+        assert ready(core)["status"] == "imported"
+
+
+def test_update_still_replaces_other_orca_edits(env):  # noqa: F811
+    core, paths, path = with_pressure_advance(env)
+    edit(path, enable_pressure_advance=["1"], pressure_advance=["0.022"], nozzle_temperature=["250"])
+    edit(paths["ready"], nozzle_temperature=["230"])
+    import_ready(core, paths)
+    assert read(path)["nozzle_temperature"] == ["230"]
+
+
+def test_pressure_advance_off_in_orca_follows_bambu(env):  # noqa: F811
+    core, paths, path = with_pressure_advance(env)
+    edit(path, pressure_advance=["0.05"])
+    edit(paths["ready"], pressure_advance=["0.03"])
+    import_ready(core, paths)
+    assert read(path)["enable_pressure_advance"] == ["0"] and read(path)["pressure_advance"] == ["0.03"]
+
+
+def test_pressure_advance_on_in_bambu_wins(env):  # noqa: F811
+    core, paths, path = with_pressure_advance(env, enable_pressure_advance=["1"], pressure_advance=["0.03"])
+    edit(path, pressure_advance=["0.022"])
+    edit(paths["ready"], pressure_advance=["0.04"])
+    import_ready(core, paths)
+    assert read(path)["pressure_advance"] == ["0.04"]
+
+
+def test_pressure_advance_switched_off_in_bambu_is_followed(env):  # noqa: F811
+    # Not touched in Orca, so the value there is BambuStudio's own old one.
+    core, paths, path = with_pressure_advance(env, enable_pressure_advance=["1"], pressure_advance=["0.03"])
+    edit(paths["ready"], enable_pressure_advance=["0"])
+    import_ready(core, paths)
+    assert read(path)["enable_pressure_advance"] == ["0"]
+
+
+def test_pressure_advance_is_kept_after_a_restore(env):  # noqa: F811
+    core, paths, path = with_pressure_advance(env)
+    edit(path, enable_pressure_advance=["1"], pressure_advance=["0.022"])
+    edit(paths["ready"], nozzle_temperature=["230"])
+    import_ready(core, paths)
+    r = core.handle({"action": "restore", "account": ACC, "path": paths["ready"]})
+    assert r["ok"] is True and read(path)["nozzle_temperature"] == ["220"]
+    assert ready(core)["status"] == "outdated"
+    import_ready(core, paths)
+    assert read(path)["nozzle_temperature"] == ["230"] and read(path)["pressure_advance"] == ["0.022"]
+    assert read(path)["enable_pressure_advance"] == ["1"]
