@@ -49,6 +49,10 @@ overzet. Je kiest per profiel met vinkjes wat je meeneemt.
 - Je eigen BambuStudio-filamenten (die in `filament/base`) houden hun
   `filament_id`, zodat je ze in OrcaSlicer bij de AMS-filamentinstellingen kunt
   kiezen, net als in BambuStudio.
+- De instelling voor de afzuigventilator ("Activate air filtration") gaat uit
+  voor Bambu Lab-printers, behalve de X1E. BambuStudio negeert die daar;
+  OrcaSlicer zou de ventilator tijdens de print laten draaien en erna laten
+  doorlopen.
 
 Na import staan de profielen los van BambuStudio. Wil je er een aanpassen,
 gebruik dan in OrcaSlicer "Opslaan als" om er een eigen preset van te maken.

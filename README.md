@@ -52,6 +52,9 @@ Tick the profiles you want and import them in one go.
 - Your own BambuStudio filaments (the ones in `filament/base`) keep their
   `filament_id`, so you can pick them in OrcaSlicer's AMS filament settings,
   just like in BambuStudio.
+- The exhaust fan setting ("Activate air filtration") is switched off for Bambu
+  Lab printers other than the X1E. BambuStudio ignores it there; OrcaSlicer
+  would run the fan during the print and leave it running afterwards.
 - English and Dutch UI, following OrcaSlicer's language.
 
 ## Install
