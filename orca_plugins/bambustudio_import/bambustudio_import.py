@@ -675,6 +675,20 @@ def _bambu_chain(preset, index, parents):
     return chain
 
 
+# The exhaust fan. BambuStudio's ABS, ASA, PA and PPA filaments all have it on,
+# but BambuStudio only runs it on a printer with support_air_filtration, which
+# of the Bambu Lab printers is the X1E, and hides the setting on the others.
+# Orca runs it on most of them, during the print and after it without an end.
+AIR_FILTRATION = "activate_air_filtration"
+
+
+def _air_filtration_ignored(printers):
+    """True when BambuStudio ignores the exhaust fan setting on every one of
+    ``printers``. False when that is unknown: no list, or other brands."""
+    return bool(printers) and all(p.startswith("Bambu Lab ") and not p.startswith("Bambu Lab X1E ")
+                                  for p in printers)
+
+
 def convert(preset, index, parents):
     """Orca preset JSON for ``preset`` plus the keys Orca does not know.
 
@@ -704,6 +718,11 @@ def convert(preset, index, parents):
                 del out[key]
             else:
                 out[key] = filled
+    if (preset.kind == "filament" and AIR_FILTRATION in known
+            and _air_filtration_ignored(compat_of(preset, index, parents))):
+        value = out.get(AIR_FILTRATION) or next(_ancestor_values(preset, index, parents, AIR_FILTRATION), [])
+        if "1" in value:
+            out[AIR_FILTRATION] = ["0"] * len(value) if isinstance(value, list) else "0"
     # A root filament keeps its filament_id: Orca's AMS list only offers root
     # filaments, one per filament_id (BambuStudio's custom filaments). A child
     # takes its parent's id in Orca, so it gets none.
